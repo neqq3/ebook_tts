@@ -73,6 +73,12 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         self._current_offset = 0
         self._remove_listener = None
         self._is_tts_active = False # Flag to ignore state changes triggered by us
+        self._source_list = []
+
+    async def async_update(self) -> None:
+        """Update the internal state."""
+        # Refresh the book list asynchronously
+        self._source_list = await self.hass.async_add_executor_job(self._manager.get_books)
 
     @property
     def name(self) -> str:
@@ -92,7 +98,7 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
     @property
     def source_list(self) -> list[str]:
         """List of available books."""
-        return self._manager.get_books()
+        return self._source_list
 
     @property
     def source(self) -> str | None:
@@ -125,13 +131,13 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             # Restore previous session
             if "book" in last_state.attributes:
                 book = last_state.attributes["book"]
-                if self._manager.load_book(book):
+                if book and await self.hass.async_add_executor_job(self._manager.load_book, book):
                     self._current_offset = last_state.attributes.get("offset", 0)
                     self._state = MediaPlayerState.PAUSED  # Start in paused state logic
 
     async def async_select_source(self, source: str) -> None:
         """Choose a different book."""
-        if self._manager.load_book(source):
+        if await self.hass.async_add_executor_job(self._manager.load_book, source):
             self._current_offset = 0
             self._state = MediaPlayerState.PAUSED
             self.async_write_ha_state()

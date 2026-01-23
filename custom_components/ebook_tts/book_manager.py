@@ -29,6 +29,8 @@ class BookManager:
 
     def load_book(self, filename: str) -> bool:
         """Load a book into memory."""
+        if not filename:
+            return False
         filepath = os.path.join(self._source_path, filename)
         if not os.path.exists(filepath):
             _LOGGER.error("Book not found: %s", filepath)
