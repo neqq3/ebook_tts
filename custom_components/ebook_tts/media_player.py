@@ -45,7 +45,7 @@ async def async_setup_entry(
     manager = BookManager(source_path)
     # Restore state logic could go here or in entity init
 
-    player = EbookTTSPlayer(hass, entry.title, manager, tts_service, target_player)
+    player = EbookTTSPlayer(hass, entry.title, entry.entry_id, manager, tts_service, target_player)
     async_add_entities([player], True)
 
 
@@ -56,6 +56,7 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         self,
         hass: HomeAssistant,
         name: str,
+        unique_id: str,
         manager: BookManager,
         tts_service: str,
         target_player: str,
@@ -63,6 +64,7 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         """Initialize the player."""
         self.hass = hass
         self._name = name or DEFAULT_NAME
+        self._attr_unique_id = unique_id
         self._manager = manager
         self._tts_service = tts_service
         self._target_player = target_player
