@@ -23,7 +23,7 @@ CONF_TARGET_PLAYER = "target_player"
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_SOURCE_PATH, default="/config/ebooks"): str,
+        vol.Required(CONF_SOURCE_PATH, default="/media/ebooks"): str,
         vol.Required(CONF_TTS_SERVICE): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="tts"),
         ),
@@ -36,6 +36,13 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
 def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
     """Validate the user input allows us to connect."""
     source_path = data[CONF_SOURCE_PATH]
+    
+    if not os.path.exists(source_path):
+        try:
+            os.makedirs(source_path, exist_ok=True)
+        except OSError:
+            raise InvalidPath
+            
     if not os.path.isdir(source_path):
         raise InvalidPath
 
