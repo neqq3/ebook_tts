@@ -11,6 +11,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import selector
 import homeassistant.helpers.config_validation as cv
 
 from .const import DOMAIN, CONF_SOURCE_PATH, CONF_TTS_SERVICE
@@ -22,9 +23,13 @@ CONF_TARGET_PLAYER = "target_player"
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_SOURCE_PATH): str,
-        vol.Required(CONF_TTS_SERVICE): str,
-        vol.Required(CONF_TARGET_PLAYER): str,
+        vol.Required(CONF_SOURCE_PATH, default="/config/ebooks"): str,
+        vol.Required(CONF_TTS_SERVICE): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="tts"),
+        ),
+        vol.Required(CONF_TARGET_PLAYER): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="media_player"),
+        ),
     }
 )
 
