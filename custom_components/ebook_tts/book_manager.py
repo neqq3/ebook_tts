@@ -88,18 +88,16 @@ class BookManager:
         if encoding and encoding.lower() in ["gb2312", "gbk"]:
             encoding = "gb18030"
 
+        # 始终使用 errors='replace'，这样即使文件有损坏字节也能正常读取
+        # 只是那几个坏字节会变成 � 占位符，不影响整体阅读
         try:
-            self._content = raw_data.decode(encoding)
+            self._content = raw_data.decode(encoding, errors='replace')
             _LOGGER.info("Successfully loaded book %s with encoding %s", filename, encoding)
         except Exception as e:
-            _LOGGER.error("Failed to decode book %s with detected encoding %s: %s", filename, encoding, e)
-            # 保底重试：先试 GB18030，再试 UTF-8 replace
-            try:
-                self._content = raw_data.decode("gb18030")
-                _LOGGER.info("Fallback to GB18030 success")
-            except:
-                self._content = raw_data.decode("utf-8", errors="replace")
-                _LOGGER.warning("Fallback to UTF-8 replace, content may be garbled")
+            _LOGGER.error("Failed to decode book %s with encoding %s: %s", filename, encoding, e)
+            # 保底：UTF-8 replace
+            self._content = raw_data.decode("utf-8", errors="replace")
+            _LOGGER.warning("Fallback to UTF-8 replace")
 
         self._current_book = filename
         self._total_length = len(self._content)
