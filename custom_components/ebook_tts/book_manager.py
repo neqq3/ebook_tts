@@ -72,9 +72,13 @@ class BookManager:
                 # 对于中文编码，验证内容是否包含中文字符（简单启发式检测）
                 if encoding in ['gbk', 'gb18030', 'big5']:
                     # 检查是否有足够多的中文字符（避免 GBK 错误解码 UTF-8）
-                    chinese_chars = sum(1 for c in test_content[:1000] if '\u4e00' <= c <= '\u9fff')
-                    if chinese_chars < 10:
-                        _LOGGER.debug("Encoding %s rejected: insufficient Chinese chars (%d)", encoding, chinese_chars)
+                    # 扩大检查范围到前 5000 个字符
+                    sample_len = 5000
+                    chinese_chars = sum(1 for c in test_content[:sample_len] if '\u4e00' <= c <= '\u9fff')
+                    
+                    # 降低阈值，只要有一些汉字就算成功
+                    if chinese_chars < 5:
+                        _LOGGER.warning("Encoding %s rejected: only found %d Chinese chars in first %d chars", encoding, chinese_chars, sample_len)
                         continue
                 content = test_content
                 _LOGGER.debug("Successfully read file with encoding: %s", encoding)

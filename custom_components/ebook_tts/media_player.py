@@ -175,10 +175,20 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             self._tts_pending = False
             try:
                 await self.hass.services.async_call(
-                    "media_player", "media_stop", {"entity_id": self._target_player}
+                    "media_player", "media_stop", 
+                    {"entity_id": self._target_player},
+                    blocking=True
                 )
             except Exception:
-                pass
+                # 如果不支持 stop，尝试 pause
+                try:
+                    await self.hass.services.async_call(
+                        "media_player", "media_pause", 
+                        {"entity_id": self._target_player},
+                        blocking=True
+                    )
+                except Exception:
+                    pass
         
         loaded = await self.hass.async_add_executor_job(
             self._manager.load_book, source
@@ -208,9 +218,14 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         self._stop_monitoring()
         self.async_write_ha_state()
         # 停止目标播放器
-        await self.hass.services.async_call(
-            "media_player", "media_stop", {"entity_id": self._target_player}
-        )
+        try:
+            await self.hass.services.async_call(
+                "media_player", "media_stop", 
+                {"entity_id": self._target_player},
+                blocking=True
+            )
+        except Exception:
+            pass
 
     async def async_media_stop(self) -> None:
         """Send stop command."""
@@ -250,10 +265,21 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         # 尝试停止目标播放器当前的播放
         try:
             await self.hass.services.async_call(
-                "media_player", "media_stop", {"entity_id": self._target_player}
+                "media_player", "media_stop", 
+                {"entity_id": self._target_player},
+                blocking=True
             )
         except Exception as e:
-            _LOGGER.debug("Could not stop target player (may not support media_stop): %s", e)
+            _LOGGER.debug("Could not stop target player: %s", e)
+            # 尝试 pause
+            try:
+                await self.hass.services.async_call(
+                    "media_player", "media_pause",
+                    {"entity_id": self._target_player},
+                    blocking=True
+                )
+            except Exception:
+                pass
         
         # 短暂延迟让播放器状态稳定
         await asyncio.sleep(0.3)
