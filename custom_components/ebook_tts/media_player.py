@@ -178,11 +178,34 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         # 强制重置 TTS 状态
         self._tts_pending = False
         
-        # 如果正在播放，先停止
+        # 1. 如果正在播放，先彻底停止并等待
         if was_playing:
-            await self._interrupt_and_play(new_book=True)
+            _LOGGER.debug("select_source: Stopping current playback...")
+            # 先设为 PAUSED，防止状态监控回调干扰
+            self._state = MediaPlayerState.PAUSED
+            self.async_write_ha_state()
+            
+            try:
+                await self.hass.services.async_call(
+                    "media_player", "media_stop", 
+                    {"entity_id": self._target_player},
+                    blocking=True
+                )
+            except Exception:
+                # 尝试 pause
+                try:
+                    await self.hass.services.async_call(
+                        "media_player", "media_pause",
+                        {"entity_id": self._target_player},
+                        blocking=True
+                    )
+                except Exception:
+                    pass
+            
+            # 关键：给予足够的时间让播放器停止并清空缓冲
+            await asyncio.sleep(1.0)
         else:
-            # 仅仅尝试停止目标播放器
+            # 即使当前显示 IDLE，也尝试发个 STOP 确保万无一失
             try:
                 await self.hass.services.async_call(
                     "media_player", "media_stop", 
@@ -192,15 +215,19 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             except Exception:
                 pass
         
+        # 2. 加载新书（这是一个阻塞操作，运行在 executor 中）
         loaded = await self.hass.async_add_executor_job(
             self._manager.load_book, source
         )
+        
+        # 3. 恢复播放状态
         if loaded:
             if was_playing:
-                # 如果之前在播放，自动播放新书
+                _LOGGER.info("select_source: Auto-playing new book: %s", source)
                 self._state = MediaPlayerState.PLAYING
                 self.async_write_ha_state()
-                await asyncio.sleep(0.5)  # 稍微增加延迟，确保上一首完全停止
+                # 再次确保启动监控
+                self._start_monitoring()
                 await self._play_next_chunk()
             else:
                 self._state = MediaPlayerState.PAUSED
