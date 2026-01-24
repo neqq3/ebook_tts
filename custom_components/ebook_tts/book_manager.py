@@ -69,53 +69,37 @@ class BookManager:
             _LOGGER.error("Failed to read file %s: %s", filename, e)
             return False
 
-        # 基于汉字密度的编码检测算法
-        # 很多 ANSI (GBK) 文件会被 UTF-8 误读（或者是反过来），
-        # 之前的阈值判定法容易误杀。现在改用"竞选机制"：
-        # 谁解出来的汉字多，谁就赢。
+        # 使用 chardet 检测编码
+        # 取前 50KB 进行检测足够准确且高效
+        import chardet
         
-        encodings = ['utf-8', 'gb18030', 'utf-16', 'big5']
-        best_encoding = None
-        best_score = -1
-        best_content = None
+        detection = chardet.detect(raw_data[:50000])
+        encoding = detection.get("encoding")
+        confidence = detection.get("confidence", 0)
+        
+        _LOGGER.debug("Chardet result for %s: %s (confidence: %.2f)", filename, encoding, confidence)
 
-        total_size = len(raw_data)
-        # 为了性能，如果文件太大，只取前 50KB 进行检测
-        sample_data = raw_data[:50000]
+        if not encoding:
+            _LOGGER.warning("Chardet failed to detect encoding for %s, falling back to UTF-8", filename)
+            encoding = "utf-8"
+        
+        # 修正 chardet 常见误判
+        # GB2312 经常被识别为，但 GB18030 兼容性更好
+        if encoding and encoding.lower() in ["gb2312", "gbk"]:
+            encoding = "gb18030"
 
-        for encoding in encodings:
+        try:
+            self._content = raw_data.decode(encoding)
+            _LOGGER.info("Successfully loaded book %s with encoding %s", filename, encoding)
+        except Exception as e:
+            _LOGGER.error("Failed to decode book %s with detected encoding %s: %s", filename, encoding, e)
+            # 保底重试：先试 GB18030，再试 UTF-8 replace
             try:
-                # 尝试解码
-                decoded = sample_data.decode(encoding)
-                
-                # 评分：统计有效汉字数量
-                # \u4e00-\u9fff 是常用汉字范围
-                score = sum(1 for c in decoded if '\u4e00' <= c <= '\u9fff')
-                
-                _LOGGER.debug("Encoding check: %s, score (Chinese chars): %d", encoding, score)
-
-                if score > best_score:
-                    best_score = score
-                    best_encoding = encoding
-            except UnicodeDecodeError:
-                # 解码失败，直接跳过
-                continue
-            except Exception:
-                continue
-
-        # 判定结果
-        if best_encoding and best_score > 0:
-            _LOGGER.info("Detected encoding for %s: %s (score: %d)", filename, best_encoding, best_score)
-            try:
-                # 用最佳编码读取完整文件
-                self._content = raw_data.decode(best_encoding)
-            except Exception as e:
-                _LOGGER.error("Failed to decode full file with detected encoding %s: %s", best_encoding, e)
-                # 最后的保底：强制用 GB18030 解码（它兼容性最好），忽略错误
-                self._content = raw_data.decode('gb18030', errors='replace')
-        else:
-            _LOGGER.warning("Could not detect encoding for %s, falling back to UTF-8 replace", filename)
-            self._content = raw_data.decode('utf-8', errors='replace')
+                self._content = raw_data.decode("gb18030")
+                _LOGGER.info("Fallback to GB18030 success")
+            except:
+                self._content = raw_data.decode("utf-8", errors="replace")
+                _LOGGER.warning("Fallback to UTF-8 replace, content may be garbled")
 
         self._current_book = filename
         self._total_length = len(self._content)
