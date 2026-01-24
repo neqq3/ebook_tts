@@ -60,27 +60,39 @@ class BookManager:
             _LOGGER.error("Book not found: %s", filepath)
             return False
 
-        try:
-            with open(filepath, 'r', encoding='utf-8') as f:
-                self._content = f.read()
-            self._current_book = filename
-            self._total_length = len(self._content)
+        # 尝试多种编码格式
+        encodings = ['utf-8', 'gbk', 'gb18030', 'utf-16', 'big5']
+        content = None
 
-            # 索引章节
-            self._index_chapters()
+        for encoding in encodings:
+            try:
+                with open(filepath, 'r', encoding=encoding) as f:
+                    content = f.read()
+                _LOGGER.debug("Successfully read file with encoding: %s", encoding)
+                break
+            except (UnicodeDecodeError, LookupError):
+                continue
 
-            # 重置播放位置到第一章
-            self._current_chapter_index = 0
-            self._chapter_offset = 0
-
-            _LOGGER.info(
-                "Loaded book '%s' with %d chapters",
-                filename, len(self._chapters)
-            )
-            return True
-        except Exception as e:
-            _LOGGER.error("Error reading book %s: %s", filename, e)
+        if content is None:
+            _LOGGER.error("Failed to read book %s with any supported encoding", filename)
             return False
+
+        self._content = content
+        self._current_book = filename
+        self._total_length = len(self._content)
+
+        # 索引章节
+        self._index_chapters()
+
+        # 重置播放位置到第一章
+        self._current_chapter_index = 0
+        self._chapter_offset = 0
+
+        _LOGGER.info(
+            "Loaded book '%s' with %d chapters",
+            filename, len(self._chapters)
+        )
+        return True
 
     def _index_chapters(self) -> None:
         """使用正则匹配章节标题，建立索引。如果没有匹配到，则按固定长度分段。"""
