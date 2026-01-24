@@ -61,7 +61,7 @@ class BookManager:
             return False
 
         # 尝试多种编码格式
-        encodings = ['utf-8', 'gbk', 'gb18030', 'utf-16', 'big5']
+        encodings = ['utf-8', 'gbk', 'gb18030', 'utf-16', 'big5', 'latin1']
         content = None
 
         for encoding in encodings:
@@ -73,9 +73,18 @@ class BookManager:
             except (UnicodeDecodeError, LookupError):
                 continue
 
+        # 最后的保底方案：用 UTF-8 + errors='replace' 强行读取
         if content is None:
-            _LOGGER.error("Failed to read book %s with any supported encoding", filename)
-            return False
+            try:
+                with open(filepath, 'r', encoding='utf-8', errors='replace') as f:
+                    content = f.read()
+                _LOGGER.warning(
+                    "Read file %s with UTF-8 + errors='replace', some characters may be garbled",
+                    filename
+                )
+            except Exception as e:
+                _LOGGER.error("Failed to read book %s: %s", filename, e)
+                return False
 
         self._content = content
         self._current_book = filename

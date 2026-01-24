@@ -1,6 +1,6 @@
-"""Media Player entity for Ebook TTS with Chapter Navigation."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -73,6 +73,7 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         self._state = MediaPlayerState.IDLE
         self._remove_listener = None
         self._source_list: list[str] = []
+        self._tts_pending = False  # 防止重复发送 TTS 请求
 
     # =================== 基本属性 ===================
     @property
@@ -226,6 +227,11 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         if self._state != MediaPlayerState.PLAYING:
             return
 
+        # 防止重复发送
+        if self._tts_pending:
+            _LOGGER.debug("TTS request already pending, skipping")
+            return
+
         chunk, is_chapter_end = self._manager.get_chunk()
 
         if not chunk:
@@ -255,10 +261,12 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             "message": chunk,
         }
 
+        self._tts_pending = True  # 标记正在等待 TTS
         try:
             await self.hass.services.async_call("tts", "speak", service_data)
         except Exception as e:
             _LOGGER.error("TTS Call failed: %s", e)
+            self._tts_pending = False
             self._state = MediaPlayerState.PAUSED
             self._stop_monitoring()
             self.async_write_ha_state()
@@ -292,5 +300,7 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             old_state.state == STATE_PLAYING
             and new_state.state in [STATE_IDLE, STATE_PAUSED]
         ):
+            # TTS 播放结束，清除 pending 标志
+            self._tts_pending = False
             if self._state == MediaPlayerState.PLAYING:
                 await self._play_next_chunk()
