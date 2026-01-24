@@ -11,6 +11,7 @@ from homeassistant.components.media_player import (
     BrowseMedia,
     MediaType,
 )
+from homeassistant.components.media_player.const import MediaClass
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_IDLE, STATE_PLAYING, STATE_PAUSED
@@ -417,25 +418,25 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             children.append(
                 BrowseMedia(
                     title=self._manager._current_book,
-                    media_class="directory",
+                    media_class=MediaClass.DIRECTORY,
                     media_content_type="ebook",
                     media_content_id=f"book:{self._manager._current_book}",
                     can_play=False,
                     can_expand=True,
                     thumbnail=None,
-                    children_media_class="chapter",
+                    children_media_class=MediaClass.DIRECTORY,
                 )
             )
 
         return BrowseMedia(
             title="电子书",
-            media_class="directory",
+            media_class=MediaClass.DIRECTORY,
             media_content_type="ebook_root",
             media_content_id="",
             can_play=False,
             can_expand=True,
             children=children,
-            children_media_class="directory",
+            children_media_class=MediaClass.DIRECTORY,
         )
 
     async def _build_book_browse(self, book_name: str) -> BrowseMedia:
@@ -451,24 +452,24 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             children.append(
                 BrowseMedia(
                     title=group["label"],
-                    media_class="directory",
+                    media_class=MediaClass.DIRECTORY,
                     media_content_type="chapter_group",
                     media_content_id=f"group:{book_name}:{group['start_idx']}-{group['end_idx']}",
                     can_play=False,
                     can_expand=True,
-                    children_media_class="track",
+                    children_media_class=MediaClass.TRACK,
                 )
             )
 
         return BrowseMedia(
             title=book_name,
-            media_class="directory",
+            media_class=MediaClass.DIRECTORY,
             media_content_type="ebook",
             media_content_id=f"book:{book_name}",
             can_play=False,
             can_expand=True,
             children=children,
-            children_media_class="directory",
+            children_media_class=MediaClass.DIRECTORY,
         )
 
     async def _build_chapter_list(
@@ -486,7 +487,7 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             children.append(
                 BrowseMedia(
                     title=chapter["title"],
-                    media_class="track",
+                    media_class=MediaClass.TRACK,
                     media_content_type="chapter",
                     media_content_id=f"chapter:{chapter['index']}",
                     can_play=True,
@@ -496,13 +497,13 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
 
         return BrowseMedia(
             title=f"第 {start_idx + 1}-{end_idx + 1} 章",
-            media_class="directory",
+            media_class=MediaClass.DIRECTORY,
             media_content_type="chapter_group",
             media_content_id=f"group:{book_name}:{start_idx}-{end_idx}",
             can_play=False,
             can_expand=True,
             children=children,
-            children_media_class="track",
+            children_media_class=MediaClass.TRACK,
         )
 
     async def async_play_media(
