@@ -168,12 +168,31 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
     # =================== 源选择（书籍选择）===================
     async def async_select_source(self, source: str) -> None:
         """Choose a different book."""
+        was_playing = self._state == MediaPlayerState.PLAYING
+        
+        # 如果正在播放，先停止
+        if was_playing:
+            self._tts_pending = False
+            try:
+                await self.hass.services.async_call(
+                    "media_player", "media_stop", {"entity_id": self._target_player}
+                )
+            except Exception:
+                pass
+        
         loaded = await self.hass.async_add_executor_job(
             self._manager.load_book, source
         )
         if loaded:
-            self._state = MediaPlayerState.PAUSED
-            self.async_write_ha_state()
+            if was_playing:
+                # 如果之前在播放，自动播放新书
+                self._state = MediaPlayerState.PLAYING
+                self.async_write_ha_state()
+                await asyncio.sleep(0.3)
+                await self._play_next_chunk()
+            else:
+                self._state = MediaPlayerState.PAUSED
+                self.async_write_ha_state()
 
     # =================== 播放控制 ===================
     async def async_media_play(self) -> None:

@@ -8,8 +8,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # 正则表达式，用于匹配中文网文的常见章节格式
 # 匹配：第1章、第一章、第一百二十三章、第1回、第一节 等
+# 也支持 "正文 第X回" 这种有前缀的格式
 CHAPTER_PATTERN = re.compile(
-    r"^\s*(第[0-9零一二三四五六七八九十百千万]+[章回节卷篇部集].*)",
+    r"^\s*(?:正文\s*)?(第[0-9零一二三四五六七八九十百千万]+[章回节卷篇部集][^\n]*)",
     re.MULTILINE
 )
 
@@ -60,14 +61,22 @@ class BookManager:
             _LOGGER.error("Book not found: %s", filepath)
             return False
 
-        # 尝试多种编码格式
-        encodings = ['utf-8', 'gbk', 'gb18030', 'utf-16', 'big5', 'latin1']
+        # 尝试多种编码格式（移除 latin1，它会错误地"成功"读取任何文件）
+        encodings = ['utf-8', 'gbk', 'gb18030', 'utf-16', 'big5']
         content = None
 
         for encoding in encodings:
             try:
                 with open(filepath, 'r', encoding=encoding) as f:
-                    content = f.read()
+                    test_content = f.read()
+                # 对于中文编码，验证内容是否包含中文字符（简单启发式检测）
+                if encoding in ['gbk', 'gb18030', 'big5']:
+                    # 检查是否有足够多的中文字符（避免 GBK 错误解码 UTF-8）
+                    chinese_chars = sum(1 for c in test_content[:1000] if '\u4e00' <= c <= '\u9fff')
+                    if chinese_chars < 10:
+                        _LOGGER.debug("Encoding %s rejected: insufficient Chinese chars (%d)", encoding, chinese_chars)
+                        continue
+                content = test_content
                 _LOGGER.debug("Successfully read file with encoding: %s", encoding)
                 break
             except (UnicodeDecodeError, LookupError):
