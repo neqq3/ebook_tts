@@ -32,3 +32,5 @@ env/
 .vscode/
 *.swp
 *.swo
+release_notes.txt
+RELEASE_NOTES.md

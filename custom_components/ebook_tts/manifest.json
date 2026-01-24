@@ -1,7 +1,7 @@
 {
   "domain": "ebook_tts",
   "name": "Ebook TTS",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "codeowners": [],
   "documentation": "https://github.com/neqq3/ebook_tts",
   "requirements": [
