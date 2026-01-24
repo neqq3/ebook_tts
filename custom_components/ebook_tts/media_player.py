@@ -204,7 +204,8 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         if self._manager.next_chapter():
             _LOGGER.info("Skipped to next chapter: %s", self._manager.get_current_chapter_title())
             if self._state == MediaPlayerState.PLAYING:
-                await self._play_next_chunk()
+                # 强制重置 TTS pending 标志，并停止当前播放
+                await self._interrupt_and_play()
             else:
                 self.async_write_ha_state()
         else:
@@ -215,11 +216,31 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         if self._manager.prev_chapter():
             _LOGGER.info("Skipped to previous chapter: %s", self._manager.get_current_chapter_title())
             if self._state == MediaPlayerState.PLAYING:
-                await self._play_next_chunk()
+                # 强制重置 TTS pending 标志，并停止当前播放
+                await self._interrupt_and_play()
             else:
                 self.async_write_ha_state()
         else:
             _LOGGER.info("Already at the first chapter")
+
+    async def _interrupt_and_play(self) -> None:
+        """Interrupt current playback and start playing new content."""
+        # 重置 pending 标志
+        self._tts_pending = False
+        
+        # 尝试停止目标播放器当前的播放
+        try:
+            await self.hass.services.async_call(
+                "media_player", "media_stop", {"entity_id": self._target_player}
+            )
+        except Exception as e:
+            _LOGGER.debug("Could not stop target player (may not support media_stop): %s", e)
+        
+        # 短暂延迟让播放器状态稳定
+        await asyncio.sleep(0.3)
+        
+        # 开始播放新内容
+        await self._play_next_chunk()
 
     # =================== 播放逻辑 ===================
     async def _play_next_chunk(self) -> None:
