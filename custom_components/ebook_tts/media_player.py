@@ -19,8 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .book_manager import BookManager
-from .const import DOMAIN, CONF_SOURCE_PATH, CONF_TTS_SERVICE, CONF_TARGET_PLAYER, DEFAULT_NAME
+from .const import DOMAIN, CONF_TTS_SERVICE, CONF_TARGET_PLAYER, DEFAULT_NAME
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,11 +42,11 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Ebook TTS media player."""
     data = entry.data
-    source_path = data[CONF_SOURCE_PATH]
     tts_service = data[CONF_TTS_SERVICE]
     target_player = data[CONF_TARGET_PLAYER]
 
-    manager = BookManager(source_path)
+    #从 hass.data 获取共享的 BookManager 实例
+    manager = hass.data[DOMAIN][entry.entry_id]["manager"]
 
     player = EbookTTSPlayer(
         hass, entry.title, entry.entry_id, manager, tts_service, target_player
@@ -558,6 +557,10 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
 
         # 强制清除 TTS pending 状态，防止被上次播放阻塞
         self._tts_pending = False
+        
+        # 处理来自 Media Source 的 URL
+        if media_id.startswith("ebook-tts://"):
+            media_id = media_id.replace("ebook-tts://", "")
 
         # 解析 chapter:<index> 格式
         if media_id.startswith("chapter:"):

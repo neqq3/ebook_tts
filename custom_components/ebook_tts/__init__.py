@@ -6,7 +6,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import DOMAIN, CONF_SOURCE_PATH
+from .book_manager import BookManager
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -16,8 +17,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Ebook TTS from a config entry."""
     hass.data.setdefault(DOMAIN, {})
     
-    # Store the config entry for later use
-    hass.data[DOMAIN][entry.entry_id] = entry.data
+    # 初始化 BookManager
+    source_path = entry.data[CONF_SOURCE_PATH]
+    manager = BookManager(source_path)
+    # 尝试预加载上次的书籍？这里主要只初始化实例
+    
+    # Store the manager and config for later use (Media Source)
+    hass.data[DOMAIN][entry.entry_id] = {
+        "manager": manager,
+    }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
