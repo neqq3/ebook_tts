@@ -1,3 +1,5 @@
+English | [简体中文](README.md)
+
 # Ebook TTS for Home Assistant
 
 A custom component for Home Assistant that reads `.txt` files (ebooks) using your configured TTS service.

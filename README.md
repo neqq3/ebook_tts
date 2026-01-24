@@ -1,3 +1,5 @@
+[English](README_en.md) | 简体中文
+
 # Ebook TTS for Home Assistant
 
 这是一个 Home Assistant 自定义组件，可以利用你现有的 TTS 服务来朗读本地的 `.txt` 格式电子书。它可以自动将文本拆分成自然的句子，并记住你的阅读进度。
