@@ -175,6 +175,56 @@ class BookManager:
             return 1.0
         return min(1.0, self._chapter_offset / chapter_len)
 
+    def get_chapter_groups(self, group_size: int = 50) -> List[dict]:
+        """
+        返回章节分组信息，用于 Media Browser 分页显示。
+        
+        Args:
+            group_size: 每组章节数，默认 50
+            
+        Returns:
+            分组列表，格式：[{start_idx, end_idx, label}, ...]
+        """
+        if not self._chapters:
+            return []
+        
+        total = len(self._chapters)
+        groups = []
+        
+        for i in range(0, total, group_size):
+            start_idx = i
+            end_idx = min(i + group_size - 1, total - 1)
+            # 使用章节序号（从1开始）作为标签
+            groups.append({
+                "start_idx": start_idx,
+                "end_idx": end_idx,
+                "label": f"第 {start_idx + 1}-{end_idx + 1} 章",
+            })
+        
+        return groups
+
+    def get_chapters_in_range(self, start_idx: int, end_idx: int) -> List[dict]:
+        """
+        返回指定范围的章节列表。
+        
+        Args:
+            start_idx: 起始索引（包含）
+            end_idx: 结束索引（包含）
+            
+        Returns:
+            章节列表，格式：[{index, title}, ...]
+        """
+        if not self._chapters:
+            return []
+        
+        result = []
+        for i in range(start_idx, min(end_idx + 1, len(self._chapters))):
+            result.append({
+                "index": i,
+                "title": self._chapters[i]["title"],
+            })
+        return result
+
     def set_chapter(self, index: int) -> bool:
         """跳转到指定章节。"""
         if not self._chapters or index < 0 or index >= len(self._chapters):

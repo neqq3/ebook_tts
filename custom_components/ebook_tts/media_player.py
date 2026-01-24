@@ -8,6 +8,8 @@ from homeassistant.components.media_player import (
     MediaPlayerEntity,
     MediaPlayerEntityFeature,
     MediaPlayerState,
+    BrowseMedia,
+    MediaType,
 )
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.config_entries import ConfigEntry
@@ -28,6 +30,8 @@ SUPPORT_FEATURES = (
     | MediaPlayerEntityFeature.NEXT_TRACK
     | MediaPlayerEntityFeature.PREVIOUS_TRACK
     | MediaPlayerEntityFeature.SELECT_SOURCE
+    | MediaPlayerEntityFeature.BROWSE_MEDIA
+    | MediaPlayerEntityFeature.PLAY_MEDIA
 )
 
 
@@ -370,3 +374,162 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             self._tts_pending = False
             if self._state == MediaPlayerState.PLAYING:
                 await self._play_next_chunk()
+
+    # =================== Media Browser 支持 ===================
+    async def async_browse_media(
+        self,
+        media_content_type: str | None = None,
+        media_content_id: str | None = None,
+    ) -> BrowseMedia:
+        """实现媒体浏览器，支持浏览书籍和章节。"""
+        # 根层：显示当前书籍（如果已加载）
+        if media_content_id is None or media_content_id == "":
+            return self._build_root_browse()
+
+        # 解析 content_id 格式: book:<书名> 或 group:<书名>:<start>-<end>
+        if media_content_id.startswith("book:"):
+            # 书籍层：显示章节分组
+            book_name = media_content_id[5:]
+            return await self._build_book_browse(book_name)
+
+        if media_content_id.startswith("group:"):
+            # 分组层：显示具体章节
+            parts = media_content_id[6:].rsplit(":", 1)
+            if len(parts) == 2:
+                book_name = parts[0]
+                range_part = parts[1]
+                if "-" in range_part:
+                    start, end = range_part.split("-", 1)
+                    return await self._build_chapter_list(
+                        book_name, int(start), int(end)
+                    )
+
+        # 回退到根层
+        return self._build_root_browse()
+
+    def _build_root_browse(self) -> BrowseMedia:
+        """构建根层浏览（显示已加载的书籍）。"""
+        children = []
+
+        # 如果有已加载的书籍，显示它
+        if self._manager._current_book:
+            total_chapters = self._manager.get_total_chapters()
+            children.append(
+                BrowseMedia(
+                    title=self._manager._current_book,
+                    media_class="directory",
+                    media_content_type="ebook",
+                    media_content_id=f"book:{self._manager._current_book}",
+                    can_play=False,
+                    can_expand=True,
+                    thumbnail=None,
+                    children_media_class="chapter",
+                )
+            )
+
+        return BrowseMedia(
+            title="电子书",
+            media_class="directory",
+            media_content_type="ebook_root",
+            media_content_id="",
+            can_play=False,
+            can_expand=True,
+            children=children,
+            children_media_class="directory",
+        )
+
+    async def _build_book_browse(self, book_name: str) -> BrowseMedia:
+        """构建书籍层浏览（显示章节分组）。"""
+        children = []
+
+        # 获取章节分组
+        groups = await self.hass.async_add_executor_job(
+            self._manager.get_chapter_groups
+        )
+
+        for group in groups:
+            children.append(
+                BrowseMedia(
+                    title=group["label"],
+                    media_class="directory",
+                    media_content_type="chapter_group",
+                    media_content_id=f"group:{book_name}:{group['start_idx']}-{group['end_idx']}",
+                    can_play=False,
+                    can_expand=True,
+                    children_media_class="track",
+                )
+            )
+
+        return BrowseMedia(
+            title=book_name,
+            media_class="directory",
+            media_content_type="ebook",
+            media_content_id=f"book:{book_name}",
+            can_play=False,
+            can_expand=True,
+            children=children,
+            children_media_class="directory",
+        )
+
+    async def _build_chapter_list(
+        self, book_name: str, start_idx: int, end_idx: int
+    ) -> BrowseMedia:
+        """构建章节列表（具体章节）。"""
+        children = []
+
+        # 获取指定范围的章节
+        chapters = await self.hass.async_add_executor_job(
+            self._manager.get_chapters_in_range, start_idx, end_idx
+        )
+
+        for chapter in chapters:
+            children.append(
+                BrowseMedia(
+                    title=chapter["title"],
+                    media_class="track",
+                    media_content_type="chapter",
+                    media_content_id=f"chapter:{chapter['index']}",
+                    can_play=True,
+                    can_expand=False,
+                )
+            )
+
+        return BrowseMedia(
+            title=f"第 {start_idx + 1}-{end_idx + 1} 章",
+            media_class="directory",
+            media_content_type="chapter_group",
+            media_content_id=f"group:{book_name}:{start_idx}-{end_idx}",
+            can_play=False,
+            can_expand=True,
+            children=children,
+            children_media_class="track",
+        )
+
+    async def async_play_media(
+        self,
+        media_type: str,
+        media_id: str,
+        **kwargs: Any,
+    ) -> None:
+        """播放指定的媒体（跳转到指定章节）。"""
+        _LOGGER.debug("play_media called: type=%s, id=%s", media_type, media_id)
+
+        # 解析 chapter:<index> 格式
+        if media_id.startswith("chapter:"):
+            try:
+                chapter_idx = int(media_id[8:])
+                if self._manager.set_chapter(chapter_idx):
+                    _LOGGER.info(
+                        "Jumping to chapter %d: %s",
+                        chapter_idx,
+                        self._manager.get_current_chapter_title(),
+                    )
+                    # 开始播放
+                    self._state = MediaPlayerState.PLAYING
+                    self.async_write_ha_state()
+                    self._start_monitoring()
+                    await self._play_next_chunk()
+                else:
+                    _LOGGER.error("Invalid chapter index: %d", chapter_idx)
+            except ValueError:
+                _LOGGER.error("Invalid chapter media_id: %s", media_id)
