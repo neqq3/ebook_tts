@@ -14,6 +14,15 @@
 *   **播放控制**: 提供标准的播放、暂停、上一曲（上一章）、下一曲（下一章）控制。
 *   **无缝切书**: 在媒体库中切换书籍时，会自动停止当前播放并加载新书，避免音频混叠。
 
+## 准备电子书文件
+
+在配置集成之前，你需要将 `.txt` 格式的电子书放入 Home Assistant 可以访问的目录。
+例如，通过 Samba 访问 Home Assistant 的 `/media` 目录，并创建一个 `ebooks` 文件夹：
+
+![Samba Upload](images/samba_upload.png)
+
+> **提示**: 请记住这个路径（例如 `/media/ebooks`），在配置集成时需要填写。默认是 `/media/ebooks`，如果不存在，会自动创建这个路径。
+
 ## 安装方法 (HACS)
 
 1.  在 HACS 中点击右上角菜单，选择 **Custom repositories**。
@@ -26,6 +35,9 @@
 
 1.  前往 **设置 > 设备与服务**。
 2.  点击 **添加集成** 并搜索 **Ebook TTS**。
+    
+    ![Config Flow](images/config_flow.png)
+
 3.  填写以下信息:
     *   **Source Path**: 存放 `.txt` 电子书的绝对路径 (例如 `/config/www/books` 或 `/media/ebooks`)。
     *   **TTS Service**: 你想要使用的 TTS 服务实体 ID (例如 `tts.google_translate_say` 或 `tts.edge_tts`)。
@@ -33,16 +45,23 @@
 
 ## 使用说明
 
-### 方式一：媒体库 (推荐)
-1.  点击 Home Assistant 左侧边栏的 **媒体**。
-2.  选择 **电子书 TTS** 图标。
-3.  浏览书籍目录，选择你想听的章节。
-4.  在弹出的对话框中选择 **Ebook TTS** 播放器进行播放。
-
-### 方式二：媒体播放器卡片
+### 方式一：媒体播放器卡片 (推荐)
+这是最稳定和推荐的使用方式。
 1.  在仪表盘中添加一个媒体控制卡片，实体选择 `media_player.ebook_reader` (或你自己命名的实体)。
 2.  点击卡片上的 **浏览媒体** 图标选择书籍。
-3.  使用下一曲/上一曲按钮切换章节。
+    
+    ![Player Card](images/player_card.png)
+
+3.  在浏览界面中选择书籍和章节，点击即可播放。
+
+    ![Book List](images/book_list.png)
+    ![Chapter Groups](images/chapter_groups.png)
+
+### 方式二：侧边栏媒体库 (实验性)
+1.  点击 Home Assistant 左侧边栏的 **媒体**。
+2.  选择 **电子书 TTS** 图标。
+3.  浏览并点击章节播放。
+    *   *注意：侧边栏模式下的体验可能不如卡片模式流畅，建议优先使用方式一。*
 
 ## 注意事项
 
