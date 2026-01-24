@@ -175,9 +175,14 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         """Choose a different book."""
         was_playing = self._state == MediaPlayerState.PLAYING
         
+        # 强制重置 TTS 状态
+        self._tts_pending = False
+        
         # 如果正在播放，先停止
         if was_playing:
-            self._tts_pending = False
+            await self._interrupt_and_play(new_book=True)
+        else:
+            # 仅仅尝试停止目标播放器
             try:
                 await self.hass.services.async_call(
                     "media_player", "media_stop", 
@@ -185,15 +190,7 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
                     blocking=True
                 )
             except Exception:
-                # 如果不支持 stop，尝试 pause
-                try:
-                    await self.hass.services.async_call(
-                        "media_player", "media_pause", 
-                        {"entity_id": self._target_player},
-                        blocking=True
-                    )
-                except Exception:
-                    pass
+                pass
         
         loaded = await self.hass.async_add_executor_job(
             self._manager.load_book, source
@@ -203,7 +200,7 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
                 # 如果之前在播放，自动播放新书
                 self._state = MediaPlayerState.PLAYING
                 self.async_write_ha_state()
-                await asyncio.sleep(0.3)
+                await asyncio.sleep(0.5)  # 稍微增加延迟，确保上一首完全停止
                 await self._play_next_chunk()
             else:
                 self._state = MediaPlayerState.PAUSED
@@ -262,9 +259,9 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         else:
             _LOGGER.info("Already at the first chapter")
 
-    async def _interrupt_and_play(self) -> None:
+    async def _interrupt_and_play(self, new_book: bool = False) -> None:
         """Interrupt current playback and start playing new content."""
-        # 重置 pending 标志
+        # 强制重置 pending 标志
         self._tts_pending = False
         
         # 尝试停止目标播放器当前的播放
@@ -286,11 +283,18 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             except Exception:
                 pass
         
-        # 短暂延迟让播放器状态稳定
-        await asyncio.sleep(0.3)
+        # 如果只是打断是为了播放新书或新章节，不需要立刻 _play_next_chunk，
+        # 因为调用者（如 async_play_media 或 async_select_source）会负责调用。
+        # 这里主要负责“停止”动作。
         
-        # 开始播放新内容
-        await self._play_next_chunk()
+        # 但如果是 next_track/prev_track 调用的，它们期望立刻播放。
+        # 为了兼容，如果 new_book=True，我们不在这里播放。
+        
+        if not new_book:
+            # 短暂延迟让播放器状态稳定
+            await asyncio.sleep(0.5)
+            # 开始播放新内容
+            await self._play_next_chunk()
 
     # =================== 播放逻辑 ===================
     async def _play_next_chunk(self) -> None:
@@ -383,14 +387,23 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         media_content_id: str | None = None,
     ) -> BrowseMedia:
         """实现媒体浏览器，支持浏览书籍和章节。"""
-        # 根层：显示当前书籍（如果已加载）
+        # 根层：显示所有书籍
         if media_content_id is None or media_content_id == "":
-            return self._build_root_browse()
+            return await self._build_root_browse()
 
         # 解析 content_id 格式: book:<书名> 或 group:<书名>:<start>-<end>
         if media_content_id.startswith("book:"):
             # 书籍层：显示章节分组
             book_name = media_content_id[5:]
+            
+            # 如果点击的书不是当前已加载的书，自动加载它
+            if self._manager._current_book != book_name:
+                _LOGGER.info("Browsing new book, auto-loading: %s", book_name)
+                # 注意：这会改变当前加载的书，但不会改变播放状态（除非正在播放）
+                await self.hass.async_add_executor_job(
+                    self._manager.load_book, book_name
+                )
+                
             return await self._build_book_browse(book_name)
 
         if media_content_id.startswith("group:"):
@@ -406,21 +419,22 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
                     )
 
         # 回退到根层
-        return self._build_root_browse()
+        return await self._build_root_browse()
 
-    def _build_root_browse(self) -> BrowseMedia:
-        """构建根层浏览（显示已加载的书籍）。"""
+    async def _build_root_browse(self) -> BrowseMedia:
+        """构建根层浏览（显示所有书籍）。"""
         children = []
 
-        # 如果有已加载的书籍，显示它
-        if self._manager._current_book:
-            total_chapters = self._manager.get_total_chapters()
+        # 获取所有书籍列表
+        books = await self.hass.async_add_executor_job(self._manager.get_books)
+
+        for book in books:
             children.append(
                 BrowseMedia(
-                    title=self._manager._current_book,
+                    title=book,
                     media_class=MediaClass.DIRECTORY,
                     media_content_type="ebook",
-                    media_content_id=f"book:{self._manager._current_book}",
+                    media_content_id=f"book:{book}",
                     can_play=False,
                     can_expand=True,
                     thumbnail=None,
@@ -429,7 +443,7 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
             )
 
         return BrowseMedia(
-            title="电子书",
+            title="电子书库",
             media_class=MediaClass.DIRECTORY,
             media_content_type="ebook_root",
             media_content_id="",
@@ -515,6 +529,9 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
         """播放指定的媒体（跳转到指定章节）。"""
         _LOGGER.debug("play_media called: type=%s, id=%s", media_type, media_id)
 
+        # 强制清除 TTS pending 状态，防止被上次播放阻塞
+        self._tts_pending = False
+
         # 解析 chapter:<index> 格式
         if media_id.startswith("chapter:"):
             try:
@@ -525,10 +542,17 @@ class EbookTTSPlayer(MediaPlayerEntity, RestoreEntity):
                         chapter_idx,
                         self._manager.get_current_chapter_title(),
                     )
+                    
+                    # 先停止当前播放
+                    await self._interrupt_and_play(new_book=True)
+                    
                     # 开始播放
                     self._state = MediaPlayerState.PLAYING
                     self.async_write_ha_state()
                     self._start_monitoring()
+                    
+                    # 等待一下确保 stop 生效
+                    await asyncio.sleep(0.5)
                     await self._play_next_chunk()
                 else:
                     _LOGGER.error("Invalid chapter index: %d", chapter_idx)
