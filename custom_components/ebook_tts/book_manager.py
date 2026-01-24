@@ -61,45 +61,62 @@ class BookManager:
             _LOGGER.error("Book not found: %s", filepath)
             return False
 
-        # 尝试多种编码格式（移除 latin1，它会错误地"成功"读取任何文件）
-        encodings = ['utf-8', 'gbk', 'gb18030', 'utf-16', 'big5']
-        content = None
+        # 读取二进制内容
+        try:
+            with open(filepath, 'rb') as f:
+                raw_data = f.read()
+        except Exception as e:
+            _LOGGER.error("Failed to read file %s: %s", filename, e)
+            return False
+
+        # 基于汉字密度的编码检测算法
+        # 很多 ANSI (GBK) 文件会被 UTF-8 误读（或者是反过来），
+        # 之前的阈值判定法容易误杀。现在改用"竞选机制"：
+        # 谁解出来的汉字多，谁就赢。
+        
+        encodings = ['utf-8', 'gb18030', 'utf-16', 'big5']
+        best_encoding = None
+        best_score = -1
+        best_content = None
+
+        total_size = len(raw_data)
+        # 为了性能，如果文件太大，只取前 50KB 进行检测
+        sample_data = raw_data[:50000]
 
         for encoding in encodings:
             try:
-                with open(filepath, 'r', encoding=encoding) as f:
-                    test_content = f.read()
-                # 对于中文编码，验证内容是否包含中文字符（简单启发式检测）
-                if encoding in ['gbk', 'gb18030', 'big5']:
-                    # 检查是否有足够多的中文字符（避免 GBK 错误解码 UTF-8）
-                    # 扩大检查范围到前 5000 个字符
-                    sample_len = 5000
-                    chinese_chars = sum(1 for c in test_content[:sample_len] if '\u4e00' <= c <= '\u9fff')
-                    
-                    # 降低阈值，只要有一些汉字就算成功
-                    if chinese_chars < 5:
-                        _LOGGER.warning("Encoding %s rejected: only found %d Chinese chars in first %d chars", encoding, chinese_chars, sample_len)
-                        continue
-                content = test_content
-                _LOGGER.debug("Successfully read file with encoding: %s", encoding)
-                break
-            except (UnicodeDecodeError, LookupError):
+                # 尝试解码
+                decoded = sample_data.decode(encoding)
+                
+                # 评分：统计有效汉字数量
+                # \u4e00-\u9fff 是常用汉字范围
+                score = sum(1 for c in decoded if '\u4e00' <= c <= '\u9fff')
+                
+                _LOGGER.debug("Encoding check: %s, score (Chinese chars): %d", encoding, score)
+
+                if score > best_score:
+                    best_score = score
+                    best_encoding = encoding
+            except UnicodeDecodeError:
+                # 解码失败，直接跳过
+                continue
+            except Exception:
                 continue
 
-        # 最后的保底方案：用 UTF-8 + errors='replace' 强行读取
-        if content is None:
+        # 判定结果
+        if best_encoding and best_score > 0:
+            _LOGGER.info("Detected encoding for %s: %s (score: %d)", filename, best_encoding, best_score)
             try:
-                with open(filepath, 'r', encoding='utf-8', errors='replace') as f:
-                    content = f.read()
-                _LOGGER.warning(
-                    "Read file %s with UTF-8 + errors='replace', some characters may be garbled",
-                    filename
-                )
+                # 用最佳编码读取完整文件
+                self._content = raw_data.decode(best_encoding)
             except Exception as e:
-                _LOGGER.error("Failed to read book %s: %s", filename, e)
-                return False
+                _LOGGER.error("Failed to decode full file with detected encoding %s: %s", best_encoding, e)
+                # 最后的保底：强制用 GB18030 解码（它兼容性最好），忽略错误
+                self._content = raw_data.decode('gb18030', errors='replace')
+        else:
+            _LOGGER.warning("Could not detect encoding for %s, falling back to UTF-8 replace", filename)
+            self._content = raw_data.decode('utf-8', errors='replace')
 
-        self._content = content
         self._current_book = filename
         self._total_length = len(self._content)
 
